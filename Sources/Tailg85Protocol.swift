@@ -24,7 +24,8 @@ final class Tailg85Protocol {
 
     static func aesECBEncrypt(data: [UInt8], keyHex: String) -> [UInt8]? {
         guard data.count % 16 == 0, data.count > 0 else { return nil }
-        guard let key = hexToBytes(keyHex), key.count == 16 else { return nil }
+        let key = hexToBytes(keyHex)
+        guard key.count == 16 else { return nil }
         var out = [UInt8](repeating: 0, count: data.count)
         let status = data.withUnsafeBufferPointer { src in
             out.withUnsafeMutableBufferPointer { dst in
@@ -76,8 +77,7 @@ final class Tailg85Protocol {
     // MARK: - 工具
 
     static func hexToBytes(_ hex: String) -> [UInt8] {
-        var cleaned = hex
-        cleaned.removeCharacters(in: CharacterSet(charactersIn: " ,:"))
+        var cleaned = hex.components(separatedBy: CharacterSet(charactersIn: " ,:")).joined()
         var bytes = [UInt8]()
         var idx = cleaned.startIndex
         while idx < cleaned.endIndex {
