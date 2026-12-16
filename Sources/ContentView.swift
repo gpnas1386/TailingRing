@@ -90,7 +90,7 @@ struct SettingsView: View {
             Section("自动触发") {
                 Toggle("BLE 接近自动响铃", isOn: $autoRing)
                 Stepper("RSSI 阈值: \(rssiThreshold) dBm，高于即触发",
-                        value: $rssiThreshold, in: -90...-30)
+                        value: $rssiThreshold, in: -90 ... -30)
                 Toggle("地理围栏自动响铃", isOn: $geofence)
                 if geofence {
                     Button("围栏中心设为当前位置") {
