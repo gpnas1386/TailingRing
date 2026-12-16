@@ -9,6 +9,7 @@ final class GeofenceManager: NSObject, ObservableObject, CLLocationManagerDelega
     var locationManager = CLLocationManager()
     @Published var lastLocation: CLLocation?
     private let regionRadius: CLLocationDistance = 80   // 米
+    private var monitoringStarted = false
 
     override init() {
         super.init()
@@ -19,10 +20,11 @@ final class GeofenceManager: NSObject, ObservableObject, CLLocationManagerDelega
 
     func requestAlways() {
         locationManager.requestAlwaysAuthorization()
-        if CLLocationManager.isMonitoring(for: region()) { return }
+        if monitoringStarted { return }
         let center = UserDefaultsPersistent.geofenceCenter
         if center.latitude == 0 && center.longitude == 0 { return }  // 未设置围栏
         locationManager.startMonitoring(for: region())
+        monitoringStarted = true
     }
 
     private func region() -> CLCircularRegion {
@@ -37,10 +39,11 @@ final class GeofenceManager: NSObject, ObservableObject, CLLocationManagerDelega
     /// 设置围栏中心（当前位置）
     func setGeofenceToCurrent(_ c: CLLocationCoordinate2D) {
         UserDefaultsPersistent.geofenceCenter = c
-        if CLLocationManager.isMonitoring(for: region()) {
+        if monitoringStarted {
             locationManager.stopMonitoring(for: region())
         }
         locationManager.startMonitoring(for: region())
+        monitoringStarted = true
     }
 
     // MARK: CLLocationManagerDelegate
