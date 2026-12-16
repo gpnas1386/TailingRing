@@ -78,9 +78,10 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         stopScan()
         status = "连接中 \(device.name)…"
         central.scanForPeripherals(withServices: nil,
-                                   options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]) { [weak self] c, peripheral, advertisement in
+                                   options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]) { [weak self] c, peripheral, advertisement, error in
             guard let self = self else { return }
             _ = advertisement
+            _ = error
             if peripheral.name == device.name {
                 c.stopScan()
                 self.target = peripheral
