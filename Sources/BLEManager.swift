@@ -78,8 +78,9 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         stopScan()
         status = "连接中 \(device.name)…"
         central.scanForPeripherals(withServices: nil,
-                                   options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]) { [weak self] c, peripheral, _ in
+                                   options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]) { [weak self] c, peripheral, advertisement in
             guard let self = self else { return }
+            _ = advertisement
             if peripheral.name == device.name {
                 c.stopScan()
                 self.target = peripheral
@@ -139,7 +140,7 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             let token = Tailg85Protocol.extractToken(from: bytes)
             sessionToken = token
             handshakeDone = !token.isEmpty
-            status = "握手完成，Token=\(token.toHexString())"
+            status = "握手完成，Token=\(token.toHexString)"
         }
     }
 
