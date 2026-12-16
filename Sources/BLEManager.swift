@@ -15,6 +15,7 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var peripherals: [CBPeripheral] = []
     @Published var lastRSSI: Int?
     @Published var connectedName: String?
+    @Published var handshakeDone = false
     @Published var status = "未启动"
 
     private var central: CBCentralManager!
@@ -117,6 +118,7 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             if !tok.isEmpty {
                 token = tok
                 didHandshake = true
+                handshakeDone = true
                 status = "握手完成，Token=\(tok.toHexString)"
                 RingEngine.shared.lastEvent = "握手完成，等待触发"
             }
@@ -126,7 +128,7 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     // MARK: - 85协议操作
     /// 握手：取会话Token（应答由 peripheral didUpdateValueFor 提取）
     private func handshake() {
-        let frame = Tailg85Protocol.tokenRequestFrame()
+        let frame = Tailg85Protocol.hexToBytes(Tailg85Protocol.tokenRequestHex)
         status = "握手请求已发送…"
         if !send(frame) {
             status = "写特征失败"
@@ -139,7 +141,7 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard didHandshake else {
             status = "未完成握手，先连接车机"; return false
         }
-        let frame = Tailg85Protocol.findCarFrame(token: token)
+        let frame = Tailg85Protocol.buildFindCarPacket(token: token) ?? []
         status = "寻车帧已发送 🔔"
         return send(frame)
     }
