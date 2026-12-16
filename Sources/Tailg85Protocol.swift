@@ -77,7 +77,7 @@ final class Tailg85Protocol {
     // MARK: - 工具
 
     static func hexToBytes(_ hex: String) -> [UInt8] {
-        var cleaned = hex.components(separatedBy: CharacterSet(charactersIn: " ,:")).joined()
+        let cleaned = hex.components(separatedBy: CharacterSet(charactersIn: " ,:")).joined()
         var bytes = [UInt8]()
         var idx = cleaned.startIndex
         while idx < cleaned.endIndex {
