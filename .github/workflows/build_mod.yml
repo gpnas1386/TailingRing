@@ -20,8 +20,9 @@ jobs:
           cp mod/libTLMod.dylib out_ipa/Payload/TLSmartBike.app/
           cd out_ipa && zip -r -q ../台铃智能响铃版_final.ipa Payload/ && cd ..
           ls -lh 台铃智能响铃版_final.ipa
-      - name: Upload IPA to release
-        uses: softprops/action-gh-release@v1
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
         with:
-          files: 台铃智能响铃版_final.ipa
-          tag: mod-build
+          name: TailingRing-mod-ipa
+          path: 台铃智能响铃版_final.ipa
+          retention-days: 1
