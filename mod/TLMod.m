@@ -1,93 +1,109 @@
 // TLMod.m — 台铃智能魔改 dylib
-// 功能1: 隐藏底部导航栏 商城/服务/圈子，仅保留 我的+爱车
-// 功能2: BLE连接成功后自动触发寻车响铃
-// 编译: clang -dynamiclib -framework UIKit -framework CoreBluetooth -framework Foundation -framework ObjectiveC TLMod.m -o libTLMod.dylib -isysroot $(xcrun -sdk iphoneos --show-sdk-path) -arch arm64
+// 功能1: 底部导航栏仅保留 我的+爱车（隐藏 商城/服务/圈子）
+// 功能2: BLE 连接成功后自动触发寻车响铃
+// 编译: clang -dynamiclib -arch arm64 -isysroot $(xcrun -sdk iphoneos --show-sdk-path) -miphoneos-version-min=12.0 -fobjc-arc -fvisibility=hidden TLMod.m -o libTLMod.dylib -framework UIKit -framework CoreBluetooth -framework Foundation
 
 #import <UIKit/UIKit.h>
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 
-static NSString *const kHideTitles[] = {@"商城", @"服务", @"圈子"};
+@interface FindCarVC : UIViewController
+- (void)goFindCar;
+@end
+
+static NSArray<NSString *> *kHideTitles(void) {
+    return @[@"商城", @"服务", @"圈子"];
+}
+
 static BOOL shouldHide(NSString *title) {
-    if (!title) return NO;
-    for (NSString *h in kHideTitles) {
+    if (title.length == 0) return NO;
+    for (NSString *h in kHideTitles()) {
         if ([title rangeOfString:h].location != NSNotFound) return YES;
     }
     return NO;
 }
 
-// MARK: - Tab Bar 过滤
-static NSArray *filteredViewControllers(id self, SEL _cmd) {
-    NSArray *orig = ((NSArray *( *)(id, SEL))class_getMethodImplementation([UITabBarController class], @selector(viewControllers)))(self, _cmd);
+@interface UITabBarController (TLMod)
+- (NSArray *)tl_viewControllers;
+@end
+
+@implementation UITabBarController (TLMod)
+- (NSArray *)tl_viewControllers {
+    NSArray *orig = [super tl_viewControllers];
     if (!orig) return orig;
     NSMutableArray *keep = [NSMutableArray array];
     for (UIViewController *vc in orig) {
         NSString *title = vc.tabBarItem.title ?: vc.title ?: @"";
         if (!shouldHide(title)) [keep addObject:vc];
     }
-    // 重新排列选中索引
-    if ([self isKindOfClass:[UITabBarController class]]) {
-        UITabBarController *tbc = (UITabBarController *)self;
-        for (NSUInteger i = 0; i < keep.count; i++) {
-            if ([orig objectAtIndex:i] == [keep objectAtIndex:i]) {
-                tbc.selectedIndex = i; break;
-            }
-        }
-    }
+    if (keep.count == 0) return orig;
+    if (self.selectedIndex >= (NSInteger)keep.count) self.selectedIndex = 0;
     return keep;
 }
+@end
 
-// MARK: - BLE 连接后自动寻车
-static void bleDidConnect(id self, SEL _cmd, CBCentralManager *central, CBPeripheral *peripheral) {
-    // 调用原始实现
-    ((void (*)(id, SEL, id, id))class_getMethodImplementation([self class], @selector(centralManager:didConnect:)))(self, _cmd, central, peripheral);
-    // 延迟触发寻车，等连接稳定
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        // 遍历窗口找 FindCarViewController
-        UIWindow *key = [UIApplication sharedApplication].keyWindow;
-        if (!key) return;
-        // 递归找 FindCarViewController
-        void findVC(UIView *v) {
-            if ([v isKindOfClass:NSClassFromString(@"FindCarViewController")]) {
-                [(id)v performSelector:@selector(goFindCar)];
-                return;
-            }
-            if ([v isKindOfClass:[UIViewController class]]) {
-                [(id)v performSelector:@selector(viewDidLoad)]; // no-op
-            }
-            for (UIView *sub in v.subviews) findVC(sub);
+// MARK: - BLE 连接自动寻车
+static IMP g_orig_didConnect = NULL;
+
+@interface NSObject (TLMod)
+@end
+
+static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPeripheral *peripheral) {
+    ((void (*)(id, SEL, CBCentralManager *, CBPeripheral *))g_orig_didConnect)(self, _cmd, central, peripheral);
+    if (!central) return;
+    NSLog(@"[TLMod] BLE 已连接 %@，2 秒后自动寻车响铃", peripheral.name);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        UIWindow *win = [UIApplication sharedApplication].keyWindow;
+        if (!win) return;
+        FindCarVC *fvc = [self findFindCarFrom:win.rootViewController];
+        if (fvc) {
+            NSLog(@"[TLMod] 触发 goFindCar");
+            [fvc goFindCar];
+        } else {
+            NSLog(@"[TLMod] 未找到 FindCarVC，发广播通知");
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"TLModTriggerFindCar"
+                                                                object:nil];
         }
-        findVC(key);
     });
 }
 
-__attribute__((constructor)) static void init() {
-    // 1. Swizzle UITabBarController.viewControllers 过滤 tab
-    class_replaceMethod([UITabBarController class], @selector(viewControllers),
-                        (IMP)filteredViewControllers, "@@:");
-    // 2. Swizzle CBCentralManagerDelegate 的 didConnect
-    //    找到实现了该方法的类并 swizzle
-    unsigned int count = 0;
-    Class *classes = objc_copyClassList(&count);
-    for (unsigned int i = 0; i < count; i++) {
-        Class c = classes[i];
-        // 检查是否实现了 centralManager:didConnect:
-        if (class_getInstanceMethod(c, @selector(centralManager:didConnect:))) {
-            // 只在第一次 swizzle 原始 IMP
-            static NSMutableSet *swizzled = [NSMutableSet set];
-            if (![swizzled containsObject:c]) {
-                [swizzled addObject:c];
-                Method orig = class_getInstanceMethod(c, @selector(centralManager:didConnect:));
-                IMP origIMP = method_getImplementation(orig);
-                // 用 category 方式注入替换
-                class_replaceMethod(c, @selector(centralManager:didConnect:),
-                                    (IMP)bleDidConnect, "v@:@");
-                // 保存原始 IMP 到关联
-                objc_setAssociatedObject(c, @selector(centralManager:didConnect:), (id)origIMP, OBJC_ASSOCIATION_ASSIGN);
-            }
+@implementation NSObject (TLMod)
+
+- (FindCarVC *)findFindCarFrom:(UIViewController *)vc {
+    if ([vc isKindOfClass:[FindCarVC class]]) return (FindCarVC *)vc;
+    if ([vc isKindOfClass:[UITabBarController class]]) {
+        for (UIViewController *c in [(UITabBarController *)vc viewControllers]) {
+            FindCarVC *f = [self findFindCarFrom:c];
+            if (f) return f;
         }
+        return nil;
     }
-    free(classes);
-    NSLog(@"[TLMod] loaded: tab filter + auto find-car");
+    for (UIViewController *c in vc.childViewControllers) {
+        FindCarVC *f = [self findFindCarFrom:c];
+        if (f) return f;
+    }
+    if (vc.presentedViewController) return [self findFindCarFrom:vc.presentedViewController];
+    return nil;
+}
+@end
+
+__attribute__((constructor))
+static void TLModInstall(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Method orig = class_getInstanceMethod([UITabBarController class], @selector(viewControllers));
+        Method swz = class_getInstanceMethod([UITabBarController class], @selector(tl_viewControllers));
+        if (swz) method_exchangeImplementations(orig, swz);
+
+        SEL sel = @selector(centralManager:didConnect:);
+        if (!class_getInstanceMethod([NSObject class], sel)) {
+            class_addMethod([NSObject class], sel, (IMP)TLMod_didConnect, "v@:@:@");
+        } else {
+            g_orig_didConnect = method_getImplementation(class_getInstanceMethod([NSObject class], sel));
+            method_setImplementation(class_getInstanceMethod([NSObject class], sel), (IMP)TLMod_didConnect);
+        }
+        NSLog(@"[TLMod] installed");
+    });
 }
