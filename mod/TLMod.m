@@ -24,6 +24,8 @@ static BOOL shouldHide(NSString *title) {
     return NO;
 }
 
+static IMP g_orig_vcs = NULL;
+
 @interface UITabBarController (TLMod)
 - (NSArray *)tl_viewControllers;
 @end
@@ -45,7 +47,6 @@ static BOOL shouldHide(NSString *title) {
 
 // MARK: - BLE 连接自动寻车
 static IMP g_orig_didConnect = NULL;
-static IMP g_orig_vcs = NULL;
 
 @interface NSObject (TLMod)
 - (FindCarViewController *)findFindCarFrom:(UIViewController *)vc;
