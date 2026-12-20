@@ -46,10 +46,12 @@ def main():
                     main_bin = fp; break
     assert main_bin, "main binary not found"
     patch_macho(main_bin)
-    # 3. 复制 dylib 源码
+    # 3. 复制 dylib 源码 + 编译产物(如存在)
     script_dir = os.path.dirname(os.path.abspath(__file__))
-    for fn in ['TLMod.m', 'build_dylib.sh', 'README.md']:
-        shutil.copy(os.path.join(script_dir, fn), os.path.join(app_dir, fn))
+    for fn in ['TLMod.m', 'build_dylib.sh', 'README.md', 'libTLMod.dylib']:
+        src_fp = os.path.join(script_dir, fn)
+        if os.path.exists(src_fp):
+            shutil.copy(src_fp, os.path.join(app_dir, fn))
     # 4. 重打包
     with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
         for root, dirs, files in os.walk(tmp):
