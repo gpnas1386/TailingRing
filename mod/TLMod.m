@@ -49,7 +49,7 @@ static IMP g_orig_vcs = NULL;
 static IMP g_orig_didConnect = NULL;
 
 @interface NSObject (TLMod)
-- (FindCarViewController *)findFindCarFrom:(UIViewController *)vc;
+- (id)findFindCarFrom:(UIViewController *)vc;
 @end
 
 static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPeripheral *peripheral) {
@@ -60,10 +60,10 @@ static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPer
                    dispatch_get_main_queue(), ^{
         UIWindow *win = [UIApplication sharedApplication].keyWindow;
         if (!win) return;
-        FindCarViewController *fvc = [self findFindCarFrom:win.rootViewController];
+        id fvc = [self findFindCarFrom:win.rootViewController];
         if (fvc) {
             NSLog(@"[TLMod] 触发 goFindCar");
-            [fvc goFindCar];
+            [(id)fvc performSelector:@selector(goFindCar)];
         } else {
             NSLog(@"[TLMod] 未找到 FindCarViewController，发广播通知");
             [[NSNotificationCenter defaultCenter] postNotificationName:@"TLModTriggerFindCar"
@@ -74,17 +74,18 @@ static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPer
 
 @implementation NSObject (TLMod)
 
-- (FindCarViewController *)findFindCarFrom:(UIViewController *)vc {
-    if ([vc isKindOfClass:[FindCarViewController class]]) return (FindCarViewController *)vc;
+- (id)findFindCarFrom:(UIViewController *)vc {
+    Class findCarCls = NSClassFromString(@"FindCarViewController");
+    if (findCarCls && [vc isKindOfClass:findCarCls]) return vc;
     if ([vc isKindOfClass:[UITabBarController class]]) {
         for (UIViewController *c in [(UITabBarController *)vc viewControllers]) {
-            FindCarViewController *f = [self findFindCarFrom:c];
+            id f = [self findFindCarFrom:c];
             if (f) return f;
         }
         return nil;
     }
     for (UIViewController *c in vc.childViewControllers) {
-        FindCarViewController *f = [self findFindCarFrom:c];
+        id f = [self findFindCarFrom:c];
         if (f) return f;
     }
     if (vc.presentedViewController) return [self findFindCarFrom:vc.presentedViewController];
