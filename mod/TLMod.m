@@ -8,7 +8,7 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 
-@interface FindCarVC : UIViewController
+@interface FindCarViewController : UIViewController
 - (void)goFindCar;
 @end
 
@@ -30,7 +30,7 @@ static BOOL shouldHide(NSString *title) {
 
 @implementation UITabBarController (TLMod)
 - (NSArray *)tl_viewControllers {
-    NSArray *orig = [super tl_viewControllers];
+    NSArray *orig = ((NSArray*(*)(id,SEL))g_orig_vcs)(self, _cmd);
     if (!orig) return orig;
     NSMutableArray *keep = [NSMutableArray array];
     for (UIViewController *vc in orig) {
@@ -45,8 +45,10 @@ static BOOL shouldHide(NSString *title) {
 
 // MARK: - BLE 连接自动寻车
 static IMP g_orig_didConnect = NULL;
+static IMP g_orig_vcs = NULL;
 
 @interface NSObject (TLMod)
+- (FindCarViewController *)findFindCarFrom:(UIViewController *)vc;
 @end
 
 static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPeripheral *peripheral) {
@@ -57,12 +59,12 @@ static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPer
                    dispatch_get_main_queue(), ^{
         UIWindow *win = [UIApplication sharedApplication].keyWindow;
         if (!win) return;
-        FindCarVC *fvc = [self findFindCarFrom:win.rootViewController];
+        FindCarViewController *fvc = [self findFindCarFrom:win.rootViewController];
         if (fvc) {
             NSLog(@"[TLMod] 触发 goFindCar");
             [fvc goFindCar];
         } else {
-            NSLog(@"[TLMod] 未找到 FindCarVC，发广播通知");
+            NSLog(@"[TLMod] 未找到 FindCarViewController，发广播通知");
             [[NSNotificationCenter defaultCenter] postNotificationName:@"TLModTriggerFindCar"
                                                                 object:nil];
         }
@@ -71,17 +73,17 @@ static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPer
 
 @implementation NSObject (TLMod)
 
-- (FindCarVC *)findFindCarFrom:(UIViewController *)vc {
-    if ([vc isKindOfClass:[FindCarVC class]]) return (FindCarVC *)vc;
+- (FindCarViewController *)findFindCarFrom:(UIViewController *)vc {
+    if ([vc isKindOfClass:[FindCarViewController class]]) return (FindCarViewController *)vc;
     if ([vc isKindOfClass:[UITabBarController class]]) {
         for (UIViewController *c in [(UITabBarController *)vc viewControllers]) {
-            FindCarVC *f = [self findFindCarFrom:c];
+            FindCarViewController *f = [self findFindCarFrom:c];
             if (f) return f;
         }
         return nil;
     }
     for (UIViewController *c in vc.childViewControllers) {
-        FindCarVC *f = [self findFindCarFrom:c];
+        FindCarViewController *f = [self findFindCarFrom:c];
         if (f) return f;
     }
     if (vc.presentedViewController) return [self findFindCarFrom:vc.presentedViewController];
@@ -95,14 +97,27 @@ static void TLModInstall(void) {
     dispatch_once(&once, ^{
         Method orig = class_getInstanceMethod([UITabBarController class], @selector(viewControllers));
         Method swz = class_getInstanceMethod([UITabBarController class], @selector(tl_viewControllers));
-        if (swz) method_exchangeImplementations(orig, swz);
+        if (swz) {
+            g_orig_vcs = method_getImplementation(orig);
+            method_exchangeImplementations(orig, swz);
+        }
 
+        // hook BLE didConnect — 枚举所有已加载类（app自定义delegate会覆盖NSObject，必须逐类替换）
         SEL sel = @selector(centralManager:didConnect:);
-        if (!class_getInstanceMethod([NSObject class], sel)) {
-            class_addMethod([NSObject class], sel, (IMP)TLMod_didConnect, "v@:@:@");
-        } else {
-            g_orig_didConnect = method_getImplementation(class_getInstanceMethod([NSObject class], sel));
-            method_setImplementation(class_getInstanceMethod([NSObject class], sel), (IMP)TLMod_didConnect);
+        int n = objc_getClassList(NULL, 0);
+        if (n > 0) {
+            Class *classes = (Class *)malloc(sizeof(Class) * (n + 1));
+            objc_getClassList(classes, n);
+            for (int i = 0; i < n; i++) {
+                Method m = class_getInstanceMethod(classes[i], sel);
+                if (m) {
+                    IMP orig = method_getImplementation(m);
+                    if (orig != (IMP)TLMod_didConnect) {
+                        method_setImplementation(m, (IMP)TLMod_didConnect);
+                    }
+                }
+            }
+            free(classes);
         }
         NSLog(@"[TLMod] installed");
     });
