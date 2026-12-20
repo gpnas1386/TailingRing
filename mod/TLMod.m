@@ -77,7 +77,7 @@ static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPer
         @try {
             UIWindow *win = [UIApplication sharedApplication].keyWindow;
             if (!win) return;
-            id fvc = [weakSelf findFindCarFrom:win.rootViewController];
+            id fvc = [weakSelf performSelector:@selector(findFindCarFrom:) withObject:win.rootViewController];
             if (fvc && [fvc respondsToSelector:@selector(goFindCar)]) {
                 NSLog(@"[TLMod] 触发 goFindCar");
                 [(id)fvc performSelector:@selector(goFindCar)];
