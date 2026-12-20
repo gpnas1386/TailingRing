@@ -58,8 +58,12 @@ static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPer
         if (!win) return;
         id fvc = [self findFindCarFrom:win.rootViewController];
         if (fvc) {
-            NSLog(@"[TLMod] 触发 goFindCar");
-            [(id)fvc performSelector:@selector(goFindCar)];
+            if ([fvc respondsToSelector:@selector(goFindCar)]) {
+                NSLog(@"[TLMod] 触发 goFindCar");
+                [(id)fvc performSelector:@selector(goFindCar)];
+            } else {
+                NSLog(@"[TLMod] FindCarViewController 无 goFindCar 方法");
+            }
         } else {
             NSLog(@"[TLMod] 未找到 FindCarViewController，发广播通知");
             [[NSNotificationCenter defaultCenter] postNotificationName:@"TLModTriggerFindCar"
@@ -111,6 +115,7 @@ static void TLModInstall(void) {
                 if (m) {
                     IMP orig = method_getImplementation(m);
                     if (orig != (IMP)TLMod_didConnect) {
+                        g_orig_didConnect = orig;
                         method_setImplementation(m, (IMP)TLMod_didConnect);
                     }
                 }
