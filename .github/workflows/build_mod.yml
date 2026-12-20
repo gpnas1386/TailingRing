@@ -1,0 +1,27 @@
+name: Build Mod IPA
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build dylib
+        run: |
+          cd mod
+          SDK=$(xcrun --show-sdk-path --sdk iphoneos)
+          "$CLANG" -dynamiclib -arch arm64 -isysroot "$SDK" -miphoneos-version-min=12.0 -fobjc-arc -fvisibility=hidden -o libTLMod.dylib TLMod.m -framework UIKit -framework CoreBluetooth
+          ls -la libTLMod.dylib
+      - name: Assemble mod IPA
+        run: |
+          curl -sL -o original.ipa "https://github.com/gpnas1386/TailingRing/releases/download/v1/orig.ipa"
+          python3 mod/make_mod_ipa.py original.ipa 台铃智能响铃版.ipa
+          unzip -o 台铃智能响铃版.ipa -d out_ipa >/dev/null
+          cp mod/libTLMod.dylib out_ipa/Payload/TLSmartBike.app/
+          cd out_ipa && zip -r -q ../台铃智能响铃版_final.ipa Payload/ && cd ..
+          ls -lh 台铃智能响铃版_final.ipa
+      - name: Upload IPA to release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: 台铃智能响铃版_final.ipa
+          tag: mod-build
