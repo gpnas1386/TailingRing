@@ -8,10 +8,6 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 
-@interface FindCarViewController : UIViewController
-- (void)goFindCar;
-@end
-
 static NSArray<NSString *> *kHideTitles(void) {
     return @[@"商城", @"服务", @"圈子"];
 }
