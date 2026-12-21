@@ -18,8 +18,8 @@ def patch_macho(path, dylib_name=b"libTLMod.dylib\x00"):
         # 插入到 load commands 末尾
         insert_at = 32 + sizeofcmds
         new_data = data[:insert_at] + cmd + data[insert_at:]
-        # 更新 header
-        new_data = new_data[:16] + struct.pack('<I', ncmds + 1) + new_data[20:20+4] + struct.pack('<I', sizeofcmds + cmd_size) + new_data[24:]
+        # 更新 header: offset 16=ncmds, offset 20=sizeofcmds
+        new_data = new_data[:16] + struct.pack('<I', ncmds + 1) + struct.pack('<I', sizeofcmds + cmd_size) + new_data[24:]
         f.seek(0); f.write(new_data); f.truncate()
 
 def main():
@@ -36,14 +36,24 @@ def main():
     d['CFBundleName'] = '台铃智能·响铃版'
     d['CFBundleDisplayName'] = '台铃智能·响铃版'
     with open(ip, 'wb') as f: plistlib.dump(d, f)
-    # 2. Mach-O 注入 dylib — 找主二进制(Mach-O magic)
+    # 2. Mach-O 注入 dylib — 用 Info.plist 的 CFBundleExecutable 精确定位主二进制
     main_bin = None
-    for fn in os.listdir(app_dir):
-        fp = os.path.join(app_dir, fn)
-        if os.path.isfile(fp) and fn not in ('Info.plist',):
+    with open(ip, 'rb') as f: d = plistlib.load(f)
+    main_bin_name = d.get('CFBundleExecutable', '')
+    if main_bin_name:
+        fp = os.path.join(app_dir, main_bin_name)
+        if os.path.isfile(fp):
             with open(fp, 'rb') as f:
                 if f.read(4) == b'\xcf\xfa\xed\xfe':
-                    main_bin = fp; break
+                    main_bin = fp
+    if not main_bin:
+        # fallback: 遍历找 Mach-O
+        for fn in os.listdir(app_dir):
+            fp = os.path.join(app_dir, fn)
+            if os.path.isfile(fp) and fn not in ('Info.plist',):
+                with open(fp, 'rb') as f:
+                    if f.read(4) == b'\xcf\xfa\xed\xfe':
+                        main_bin = fp; break
     assert main_bin, "main binary not found"
     patch_macho(main_bin)
     # 3. 复制 dylib 源码 + 编译产物(如存在)
