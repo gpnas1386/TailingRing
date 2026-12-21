@@ -1,7 +1,5 @@
-// TLMod.m — 台铃智能魔改 dylib v3
-// 功能1: 底部导航栏仅保留 我的+爱车
-// 功能2: BLE 连接成功后自动触发寻车响铃
-// 功能3: 全量崩溃探针 → 写日志到 Documents/TLMod_crash.log
+// TLMod.m — 台铃智能魔改 dylib v4
+// 最小化测试：constructor只写一个文件，确认dylib是否被加载
 
 #import <UIKit/UIKit.h>
 #import <CoreBluetooth/CoreBluetooth.h>
@@ -9,59 +7,22 @@
 #import <objc/message.h>
 #import <signal.h>
 #import <execinfo.h>
-#import <dlfcn.h>
-#import <sys/stat.h>
+#import <fcntl.h>
+#import <unistd.h>
 
-static NSString *TLModLogPath(void) {
+// MARK: - 最小化探针：用 POSIX write 直接写文件
+static void TLModWriteLog(const char *msg) {
+    // 直接用 POSIX 系统调用，不依赖 Foundation
     NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
-    NSString *docs = paths.firstObject;
-    return [docs stringByAppendingPathComponent:@"TLMod_crash.log"];
-}
-
-static void TLModLog(NSString *msg) {
-    NSString *path = TLModLogPath();
-    NSString *line = [NSString stringWithFormat:@"[%@] %@\n", [NSDate date], msg];
-    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
-    if (!fh) {
-        [line writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
-    } else {
-        [fh seekToEndOfFile];
-        [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
-        [fh closeFile];
-    }
-    NSLog(@"[TLMod] %@", msg);
-}
-
-// MARK: - 崩溃探针
-static void TLModSignalHandler(int sig) {
-    void *bt[32];
-    int n = backtrace(bt, 32);
-    NSMutableString *log = [NSMutableString string];
-    [log appendFormat:@"\n=== SIGNAL %d ===\n", sig];
-    [log appendFormat:@"backtrace (%d frames):\n", n];
-    for (int i = 0; i < n; i++) {
-        Dl_info info;
-        if (dladdr(bt[i], &info)) {
-            [log appendFormat:@"  [%d] %p %s %s\n", i, bt[i], info.dli_fname ?: "?", info.dli_sname ?: "?"];
-        } else {
-            [log appendFormat:@"  [%d] %p\n", i, bt[i]];
-        }
-    }
-    // also write raw to stderr
-    write(STDERR_FILENO, [log UTF8String], [log lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
-    TLModLog(log);
-    // re-raise to get crash report
-    signal(sig, SIG_DFL);
-    raise(sig);
-}
-
-static void TLModExceptionHandler(NSException *exception) {
-    NSString *log = [NSString stringWithFormat:
-        @"\n=== UNCAUGHT EXCEPTION ===\nname: %@\nreason: %@\nuserInfo: %@\nstack:\n%@",
-        exception.name, exception.reason,
-        exception.userInfo ?: @"nil",
-        exception.callStackSymbols ?: @"nil"];
-    TLModLog(log);
+    if (paths.count == 0) return;
+    NSString *docs = paths[0];
+    NSString *path = [docs stringByAppendingPathComponent:@"TLMod_crash.log"];
+    const char *cpath = [path UTF8String];
+    int fd = open(cpath, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) return;
+    if (msg) write(fd, msg, strlen(msg));
+    write(fd, "\n", 1);
+    close(fd);
 }
 
 // MARK: - Tab Bar 过滤
@@ -95,10 +56,8 @@ static IMP g_orig_vcs = NULL;
         }
         if (keep.count == 0) return orig;
         if (self.selectedIndex >= (NSInteger)keep.count) self.selectedIndex = 0;
-        TLModLog([NSString stringWithFormat:@"tab filter: %lu → %lu", (unsigned long)orig.count, (unsigned long)keep.count]);
         return keep;
     } @catch (NSException *e) {
-        TLModLog([NSString stringWithFormat:@"tab filter error: %@", e]);
         return ((NSArray*(*)(id,SEL))g_orig_vcs)(self, _cmd);
     }
 }
@@ -124,23 +83,17 @@ static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPer
         ((void (*)(id, SEL, CBCentralManager *, CBPeripheral *))orig)(self, _cmd, central, peripheral);
     }
     if (!central) return;
-    TLModLog([NSString stringWithFormat:@"BLE connected: %@", peripheral.name]);
     __weak id weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         @try {
             UIWindow *win = [UIApplication sharedApplication].keyWindow;
-            if (!win) { TLModLog(@"no keyWindow"); return; }
+            if (!win) return;
             id fvc = [weakSelf performSelector:@selector(findFindCarFrom:) withObject:win.rootViewController];
             if (fvc && [fvc respondsToSelector:@selector(goFindCar)]) {
-                TLModLog(@"triggering goFindCar");
                 [(id)fvc performSelector:@selector(goFindCar)];
-            } else {
-                TLModLog(@"FindCarViewController not found or no goFindCar");
             }
-        } @catch (NSException *e) {
-            TLModLog([NSString stringWithFormat:@"findFindCar error: %@", e]);
-        }
+        } @catch (NSException *e) {}
     });
 }
 
@@ -152,10 +105,7 @@ static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPer
 - (id)findFindCarFrom:(UIViewController *)vc {
     @try {
         Class findCarCls = NSClassFromString(@"FindCarViewController");
-        if (findCarCls && [vc isKindOfClass:findCarCls]) {
-            TLModLog(@"found FindCarViewController");
-            return vc;
-        }
+        if (findCarCls && [vc isKindOfClass:findCarCls]) return vc;
         if ([vc isKindOfClass:[UITabBarController class]]) {
             for (UIViewController *c in [(UITabBarController *)vc viewControllers]) {
                 id f = [self findFindCarFrom:c];
@@ -169,70 +119,62 @@ static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPer
         }
         if (vc.presentedViewController) return [self findFindCarFrom:vc.presentedViewController];
         return nil;
-    } @catch (NSException *e) {
-        TLModLog([NSString stringWithFormat:@"findFindCarFrom error: %@", e]);
-        return nil;
-    }
+    } @catch (NSException *e) { return nil; }
 }
 @end
 
 __attribute__((constructor))
 __attribute__((visibility("default")))
 void TLModInstall(void) {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        TLModLog(@"=== TLMod installing ===");
+    // 第一步：用 POSIX write 写日志（最可靠，不依赖任何框架）
+    TLModWriteLog("=== TLMod constructor: dylib loaded ===");
 
-        // 1. 安装崩溃探针
-        signal(SIGSEGV, TLModSignalHandler);
-        signal(SIGBUS, TLModSignalHandler);
-        signal(SIGABRT, TLModSignalHandler);
-        signal(SIGILL, TLModSignalHandler);
-        signal(SIGFPE, TLModSignalHandler);
-        signal(SIGTRAP, TLModSignalHandler);
-        signal(SIGPIPE, SIG_IGN);
-        NSSetUncaughtExceptionHandler(&TLModExceptionHandler);
-        TLModLog(@"crash handlers installed");
+    // 第二步：NSLog（也会写到系统日志）
+    NSLog(@"[TLMod] constructor running");
 
-        // 2. swizzle UITabBarController.viewControllers
-        @try {
-            Method orig = class_getInstanceMethod([UITabBarController class], @selector(viewControllers));
-            Method swz = class_getInstanceMethod([UITabBarController class], @selector(tl_viewControllers));
-            if (orig && swz) {
-                g_orig_vcs = method_getImplementation(orig);
-                method_exchangeImplementations(orig, swz);
-                TLModLog(@"UITabBarController swizzled");
-            }
-        } @catch (NSException *e) {
-            TLModLog([NSString stringWithFormat:@"tab swizzle error: %@", e]);
+    // 第三步：安装崩溃探针
+    static void TLModSignalHandler(int sig) {
+        TLModWriteLog("=== SIGNAL CRASH ===");
+        signal(sig, SIG_DFL);
+        raise(sig);
+    }
+    signal(SIGSEGV, TLModSignalHandler);
+    signal(SIGBUS, TLModSignalHandler);
+    signal(SIGABRT, TLModSignalHandler);
+
+    // 第四步：swizzle
+    @try {
+        Method orig = class_getInstanceMethod([UITabBarController class], @selector(viewControllers));
+        Method swz = class_getInstanceMethod([UITabBarController class], @selector(tl_viewControllers));
+        if (orig && swz) {
+            g_orig_vcs = method_getImplementation(orig);
+            method_exchangeImplementations(orig, swz);
+            TLModWriteLog("UITabBarController swizzled");
         }
+    } @catch (NSException *e) {}
 
-        // 3. hook BLE didConnectPeripheral
-        @try {
-            SEL sel = @selector(centralManager:didConnectPeripheral:);
-            int n = objc_getClassList(NULL, 0);
-            if (n > 0) {
-                Class *classes = (Class *)malloc(sizeof(Class) * (n + 1));
-                objc_getClassList(classes, n);
-                for (int i = 0; i < n && g_swizzled_count < MAX_SWIZZLE; i++) {
-                    Method m = class_getInstanceMethod(classes[i], sel);
-                    if (m) {
-                        IMP origImp = method_getImplementation(m);
-                        if (origImp != (IMP)TLMod_didConnect) {
-                            g_swizzled_classes[g_swizzled_count] = classes[i];
-                            g_swizzled_imps[g_swizzled_count] = origImp;
-                            g_swizzled_count++;
-                            method_setImplementation(m, (IMP)TLMod_didConnect);
-                        }
+    @try {
+        SEL sel = @selector(centralManager:didConnectPeripheral:);
+        int n = objc_getClassList(NULL, 0);
+        if (n > 0) {
+            Class *classes = (Class *)malloc(sizeof(Class) * (n + 1));
+            objc_getClassList(classes, n);
+            for (int i = 0; i < n && g_swizzled_count < MAX_SWIZZLE; i++) {
+                Method m = class_getInstanceMethod(classes[i], sel);
+                if (m) {
+                    IMP origImp = method_getImplementation(m);
+                    if (origImp != (IMP)TLMod_didConnect) {
+                        g_swizzled_classes[g_swizzled_count] = classes[i];
+                        g_swizzled_imps[g_swizzled_count] = origImp;
+                        g_swizzled_count++;
+                        method_setImplementation(m, (IMP)TLMod_didConnect);
                     }
                 }
-                free(classes);
-                TLModLog([NSString stringWithFormat:@"BLE swizzled %d classes", g_swizzled_count]);
             }
-        } @catch (NSException *e) {
-            TLModLog([NSString stringWithFormat:@"BLE swizzle error: %@", e]);
+            free(classes);
+            TLModWriteLog("BLE swizzled");
         }
+    } @catch (NSException *e) {}
 
-        TLModLog(@"=== TLMod installed ===");
-    });
+    TLModWriteLog("=== TLMod installed ===");
 }
