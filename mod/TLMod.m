@@ -123,6 +123,12 @@ static void TLMod_didConnect(id self, SEL _cmd, CBCentralManager *central, CBPer
 }
 @end
 
+static void TLModSignalHandler(int sig) {
+    TLModWriteLog("=== SIGNAL CRASH ===");
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
 __attribute__((constructor))
 __attribute__((visibility("default")))
 void TLModInstall(void) {
@@ -133,11 +139,6 @@ void TLModInstall(void) {
     NSLog(@"[TLMod] constructor running");
 
     // 第三步：安装崩溃探针
-    static void TLModSignalHandler(int sig) {
-        TLModWriteLog("=== SIGNAL CRASH ===");
-        signal(sig, SIG_DFL);
-        raise(sig);
-    }
     signal(SIGSEGV, TLModSignalHandler);
     signal(SIGBUS, TLModSignalHandler);
     signal(SIGABRT, TLModSignalHandler);
