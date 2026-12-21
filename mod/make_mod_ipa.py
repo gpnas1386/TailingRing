@@ -18,8 +18,10 @@ def patch_macho(path, dylib_name=b"libTLMod.dylib\x00"):
         # 插入到 load commands 末尾
         insert_at = 32 + sizeofcmds
         new_data = data[:insert_at] + cmd + data[insert_at:]
-        # 更新 header: offset 16=ncmds, offset 20=sizeofcmds
-        new_data = new_data[:16] + struct.pack('<I', ncmds + 1) + struct.pack('<I', sizeofcmds + cmd_size) + new_data[24:]
+        # 更新 header: offset 16=ncmds, offset 20=sizeofcmds, offset 24=flags
+        # 清除 MH_CODESIGN (0x04000000) 让 dyld 跳过签名验证
+        new_flags = flags & ~0x04000000
+        new_data = new_data[:16] + struct.pack('<I', ncmds + 1) + struct.pack('<I', sizeofcmds + cmd_size) + struct.pack('<I', new_flags) + new_data[28:]
         f.seek(0); f.write(new_data); f.truncate()
 
 def main():
