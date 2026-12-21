@@ -9,6 +9,7 @@
 #import <objc/message.h>
 #import <signal.h>
 #import <execinfo.h>
+#import <dlfcn.h>
 #import <sys/stat.h>
 
 static NSString *TLModLogPath(void) {
